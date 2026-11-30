@@ -181,7 +181,7 @@ jobs:
           pnpm check:package "$RUNNER_TEMP/release-pack/packages/corvencore-email-sdk-$version.tgz"
       - name: Upload the checked release artifacts
         id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f364c9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: changeset-pack-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-pack
