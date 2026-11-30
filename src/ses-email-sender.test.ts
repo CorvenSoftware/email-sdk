@@ -382,23 +382,26 @@ describe("SES constrained regional simple sends", () => {
 
   it.live.each([
     ...[
-      { errorType: "AccessDeniedException", status: 403 },
-      { errorType: "ExpiredTokenException", status: 403 },
-      { errorType: "MailFromDomainNotVerifiedException", status: 400 },
-      { errorType: "AccountSuspendedException", status: 400 },
-      { errorType: "SendingPausedException", status: 400 },
-    ].map(({ errorType, status }) => ({
+      { errorType: "AccessDeniedException", reason: "authentication", status: 403 },
+      { errorType: "ExpiredTokenException", reason: "authentication", status: 403 },
+      { errorType: "MailFromDomainNotVerifiedException", reason: "rejected", status: 400 },
+      { errorType: "AccountSuspendedException", reason: "rejected", status: 400 },
+      { errorType: "SendingPausedException", reason: "rejected", status: 400 },
+    ].map(({ errorType, reason, status }) => ({
       body: JSON.stringify({ __type: errorType, message: "private reason" }),
+      reason,
       sesErrorType: errorType,
       status,
     })),
     {
       body: JSON.stringify({ Message: "private reason" }),
+      reason: "authentication",
       sesErrorType: `AccessDeniedException${coralDetail}`,
       status: 403,
     },
     {
       body: JSON.stringify({ message: "private reason" }),
+      reason: "authentication",
       sesErrorType: `com.amazonaws.sesv2#AccessDeniedException${coralDetail}`,
       status: 403,
     },
@@ -407,20 +410,31 @@ describe("SES constrained regional simple sends", () => {
         __type: `com.amazonaws.sesv2#ExpiredTokenException${coralDetail}`,
         message: "private",
       }),
+      reason: "authentication",
       status: 403,
     },
     {
       body: JSON.stringify({ Message: "private reason", code: "SendingPausedException" }),
+      reason: "rejected",
       status: 400,
     },
-  ])("allows explicit fallback only on coherent definite regional refusal (case %#)", (reply) =>
+  ])("allows explicit fallback only on coherent definite regional refusal (case %#)", (row) =>
     Effect.gen(function* routeSesRefusal() {
+      const { reason, ...reply } = row;
       const primary = yield* startEmailHttpFixture(reply);
 
       const backup = yield* startEmailHttpFixture({
         body: JSON.stringify({ id: "backup" }),
         status: 200,
       });
+
+      const rejected = yield* Effect.gen(function* inspectSesRefusal() {
+        return yield* (yield* Email).send(message);
+      }).pipe(Effect.provide(fixtureSesLayer(primary)), Effect.result);
+
+      assert(Result.isFailure(rejected) && rejected.failure instanceof EmailRejected);
+      assert.strictEqual(rejected.failure.reason, reason);
+      yield* Queue.take(primary.received);
 
       const receipt = yield* Effect.gen(function* routeSesRejected() {
         return yield* (yield* (yield* EmailRouter).select()).send(message);
