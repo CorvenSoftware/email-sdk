@@ -246,7 +246,7 @@ jobs:
           ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
           test -s "$RUNNER_TEMP/release-notes.md"
           npm publish "$archive" --registry=https://registry.npmjs.org/ --access public \
-            --tag "$npm_tag" --provenance --ignore-scripts
+            --tag "$npm_tag" --provenance --ignore-scripts --loglevel=verbose
       - name: Create the GitHub release for the published SDK
         env:
           GH_TOKEN: ${{ github.token }}
