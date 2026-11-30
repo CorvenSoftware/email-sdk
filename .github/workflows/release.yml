@@ -209,13 +209,11 @@ jobs:
         with:
           node-version-file: package.json
           package-manager-cache: false
-      - name: Set up pnpm without a dependency cache
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+      - name: Download the checked release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          cache: false
-          run_install: false
-      - name: Install release tooling without lifecycle scripts
-        run: pnpm install --frozen-lockfile --ignore-scripts
+          artifact-ids: ${{ needs.pack.outputs.pack-dir-artifact-id }}
+          path: ${{ runner.temp }}/release-pack
       - name: Reject superseded main commits
         env:
           GH_TOKEN: ${{ github.token }}
@@ -225,12 +223,37 @@ jobs:
             printf '%s\n' 'npm release refused: this commit is no longer the main branch head.' >&2
             exit 1
           fi
-      - name: Publish verified tarballs with provenance and create release tags
-        uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51
-        with:
-          pack-dir-artifact-id: ${{ needs.pack.outputs.pack-dir-artifact-id }}
-          create-github-releases: true
-          push-git-tags: true
+      - name: Publish the checked tarball with npm trusted publishing
+        run: |
+          version=$(node -p "require('./package.json').version")
+          pack_dir="$RUNNER_TEMP/release-pack"
+          archive="$pack_dir/packages/corvencore-email-sdk-$version.tgz"
+          package=$(jq -er --arg version "$version" '
+            [.plan[][] | select(
+              .kind == "publish" and .name == "@corvencore/email-sdk" and
+              .version == $version and .access == "public"
+            )]
+            | if length == 1 then .[0] | [.tag, .tarball.integrity] | @tsv
+              else error("Expected one public SDK release in the publish plan") end
+          ' "$pack_dir/publish-plan.json")
+          IFS=$'\t' read -r npm_tag expected_integrity <<< "$package"
+          actual_integrity="sha256-$(openssl dgst -sha256 -binary "$archive" | openssl base64 -A)"
+          test "$actual_integrity" = "$expected_integrity"
+          awk -v heading="## $version" '
+            $0 == heading { in_release = 1; next }
+            in_release && /^## / { exit }
+            in_release { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          test -s "$RUNNER_TEMP/release-notes.md"
+          npm publish "$archive" --registry=https://registry.npmjs.org/ --access public \
+            --tag "$npm_tag" --provenance --ignore-scripts
+      - name: Create the GitHub release for the published SDK
         env:
-          PNPM_CONFIG_PROVENANCE: "true"
-          PNPM_CONFIG_IGNORE_SCRIPTS: "true"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          tag="@corvencore/email-sdk@$version"
+          args=()
+          if [[ "$version" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "$tag" "${args[@]}" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "$tag" --notes-file "$RUNNER_TEMP/release-notes.md"

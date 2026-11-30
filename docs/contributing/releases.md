@@ -74,7 +74,7 @@ The workflow runs on GitHub-hosted runners. Only the publish job receives `id-to
 
 A new trusted-publisher configuration must complete a successful publish within two days or it expires. After confirming OIDC publication works, set npm publishing access to **Require two-factor authentication and disallow tokens**. Do not disable interactive 2FA or create a standing bypass token.
 
-Changesets currently does not support npm staged publishing. Do not configure this workflow's publisher as stage-only: the publish command would be denied. The GitHub environment review protects the direct-publication step.
+This workflow uses direct npm publishing. Do not configure its publisher as stage-only: the publish command would be denied. The GitHub environment review protects the direct-publication step.
 
 ## Release an SDK change
 
