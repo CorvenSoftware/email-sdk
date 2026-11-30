@@ -135,7 +135,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      pack-dir-artifact-id: ${{ steps.pack.outputs.pack-dir-artifact-id }}
+      pack-dir-artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -164,22 +164,29 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Check, test and build the SDK
         run: pnpm turbo run check test build
-      - name: Pack release artifacts
-        id: pack
-        uses: changesets/action/pack@ae32849d5ba541f9ae29e40e22a623bc13562f51
-        with:
-          publish-plan-artifact-id: ${{ needs.select-mode.outputs.publish-plan-artifact-id }}
-      - name: Download the exact release artifacts for verification
+      - name: Download the release plan
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          artifact-ids: ${{ steps.pack.outputs.pack-dir-artifact-id }}
-          path: ${{ runner.temp }}/release-pack
+          artifact-ids: ${{ needs.select-mode.outputs.publish-plan-artifact-id }}
+          path: ${{ runner.temp }}/release-plan
+      - name: Pack release artifacts
+        run: |
+          pnpm exec changeset pack --out-dir "$RUNNER_TEMP/release-pack" \
+            --from-publish-plan "$RUNNER_TEMP/release-plan/publish-plan.json"
       - name: Check installed consumers against the release tarball
         env:
           PACKAGE_CHECK_ALLOW_NETWORK: "1"
         run: |
           version=$(node -p "require('./package.json').version")
           pnpm check:package "$RUNNER_TEMP/release-pack/packages/corvencore-email-sdk-$version.tgz"
+      - name: Upload the checked release artifacts
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f364c9
+        with:
+          name: changeset-pack-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-pack
+          if-no-files-found: error
+          retention-days: 30
 
   publish:
     name: Publish checked package to npm
